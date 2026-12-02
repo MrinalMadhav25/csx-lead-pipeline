@@ -2,9 +2,9 @@
 
 # Project rules
 
-Stack: Next.js 16 App Router (`cacheComponents: true`), TypeScript, Drizzle ORM, Neon Postgres, Zod, Tailwind.
+Stack: Next.js 16 App Router (Cache Components disabled), TypeScript, Drizzle ORM, Neon Postgres, Zod, Tailwind.
 
-- API routes that use `dns/promises` or `node:crypto` need the Node.js runtime. Node.js is the default, and with Cache Components on, `export const runtime` and `export const dynamic` are NOT supported: never add them. For request-time behaviour, call `await connection()` from `next/server`.
+- API routes touching `dns/promises` or `node:crypto` must declare `export const runtime = 'nodejs'`.
 - All three ingestion paths (web form, CSV upload, POST /api/ingest) must call `lib/pipeline/run.ts`. Never duplicate pipeline logic.
 - Routing logic lives in `lib/pipeline/route.ts` and must stay a pure function with no I/O.
 - Never fetch an external URL without going through the SSRF guard in `lib/safety/url.ts`.

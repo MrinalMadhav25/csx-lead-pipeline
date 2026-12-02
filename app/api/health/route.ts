@@ -1,11 +1,10 @@
-import { connection } from 'next/server';
 import { sql } from 'drizzle-orm';
 import { db } from '@/db';
 
-// Cache Components is enabled: `runtime` / `dynamic` segment config is not
-// supported. `connection()` opts this handler into request-time rendering.
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
-  await connection();
   const startedAt = Date.now();
   try {
     await db.execute(sql`select 1`);
