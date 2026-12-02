@@ -26,3 +26,14 @@ settings URLs, and LLM responses. Model output is never trusted.
 ## Secrets
 API keys are server-side only, never imported into a client component
 or any file marked "use client".
+
+## Zod
+This project uses Zod v4. Do not write v3-era APIs.
+- String formats are top-level: `z.email()`, `z.url()`, `z.uuid()`.
+  Not `z.string().email()`.
+- Custom messages use `{ error: "..." }`, not `{ message: "..." }`,
+  `required_error` or `invalid_type_error`.
+- For readable API error responses use `z.prettifyError(err)` or
+  `z.treeifyError(err)`. `.format()` and `.flatten()` are legacy.
+- Strict objects are `z.strictObject({...})`, not `.object({...}).strict()`.
+- `z.record()` requires both key and value types.
