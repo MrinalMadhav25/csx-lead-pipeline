@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { STATUS_FILTERS, type LeadListResponse, type StatusFilter } from '@/lib/leads/types';
 import { DetailPanel } from './DetailPanel';
 import { Intake } from './Intake';
+import { Settings } from './Settings';
 import { api, DegradedPill, relativeTime, StatusBadge, STATUS_LABEL, WebhookPill } from './ui';
 
 const TAB_LABEL: Record<StatusFilter, string> = { all: 'All', ...STATUS_LABEL };
@@ -82,6 +83,8 @@ export function Dashboard({ initialStatus, initialQ, initialLead }: Props) {
           </p>
         </div>
       </header>
+
+      <Settings />
 
       <Intake onSubmitted={refresh} onOpen={setSelected} />
 

@@ -2,16 +2,28 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
+  canRetryWebhook,
   DEGRADED_TRACE_STEP,
   EDITABLE_FIELDS,
   type EditableField,
   type LeadDetail,
   type TraceEvent,
+  type WebhookStatus,
 } from '@/lib/leads/types';
 import { INTENTS, URGENCIES } from '@/lib/llm/schema';
 import { api, btn, DegradedPill, Pill, relativeTime, StatusBadge, WebhookPill } from './ui';
 
 type Draft = Record<EditableField, string>;
+type Action = 'save' | 'approve' | 'reject' | 'retry';
+
+const WEBHOOK_NOTE: Record<WebhookStatus, string> = {
+  SENT: 'Webhook delivered.',
+  FAILED: 'Webhook delivery failed; see the last response below.',
+  NOT_SENT: 'Webhook not sent: no destination is configured in Settings.',
+  PENDING: 'Webhook delivery is still in progress.',
+};
+
+const DOMAIN_METHOD_TEXT = { mx: 'via MX record', a: 'via A record only (no MX)' } as const;
 
 const FIELD_LABEL: Record<EditableField, string> = {
   contact_name: 'Contact name',
@@ -100,7 +112,7 @@ export function DetailPanel({ id, onClose, onChanged }: { id: string; onClose: (
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState<'save' | 'approve' | 'reject' | null>(null);
+  const [busy, setBusy] = useState<Action | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -140,7 +152,7 @@ export function DetailPanel({ id, onClose, onChanged }: { id: string; onClose: (
   const dirtyFields = draft && original ? EDITABLE_FIELDS.filter((f) => draft[f] !== original[f]) : [];
   const dirty = dirtyFields.length > 0;
 
-  async function act(kind: 'save' | 'approve' | 'reject') {
+  async function act(kind: Action) {
     if (!draft) return;
     setBusy(kind);
     setMessage(null);
@@ -150,19 +162,28 @@ export function DetailPanel({ id, onClose, onChanged }: { id: string; onClose: (
             method: 'PATCH',
             body: JSON.stringify(Object.fromEntries(dirtyFields.map((f) => [f, draft[f]]))),
           })
-        : await api<{ lead: LeadDetail }>(`/api/leads/${id}/${kind}`, { method: 'POST' });
+        : await api<{ lead: LeadDetail }>(`/api/leads/${id}/${kind === 'retry' ? 'retry-webhook' : kind}`, {
+            method: 'POST',
+          });
     setBusy(null);
     if (!res.ok) {
       setMessage({ kind: 'error', text: res.error });
       if (res.status === 409) void load(); // someone else changed it; show the current state
       return;
     }
-    setLead(res.data.lead);
-    setDraft(toDraft(res.data.lead));
-    setMessage({
-      kind: 'ok',
-      text: kind === 'save' ? 'Saved. Routing was not re-run.' : kind === 'approve' ? 'Approved.' : 'Rejected.',
-    });
+    const next = res.data.lead;
+    setLead(next);
+    setDraft(toDraft(next));
+    const webhookNote = WEBHOOK_NOTE[next.webhookStatus];
+    setMessage(
+      kind === 'save'
+        ? { kind: 'ok', text: 'Saved. Routing was not re-run.' }
+        : kind === 'reject'
+          ? { kind: 'ok', text: 'Rejected.' }
+          : kind === 'approve'
+            ? { kind: next.webhookStatus === 'FAILED' ? 'error' : 'ok', text: `Approved. ${webhookNote}` }
+            : { kind: next.webhookStatus === 'SENT' ? 'ok' : 'error', text: `Retry finished. ${webhookNote}` },
+    );
     onChanged();
   }
 
@@ -257,6 +278,12 @@ export function DetailPanel({ id, onClose, onChanged }: { id: string; onClose: (
                   <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5">
                     <Field label="Domain valid">
                       {yesNo(en.domain_valid)} <Pill className="ml-1 bg-slate-100 text-slate-700">{en.domain_outcome}</Pill>
+                      {/* Leads stored before domain_method existed have no value here. */}
+                      {en.domain_method && (
+                        <span className={`ml-2 text-xs ${en.domain_method === 'mx' ? 'text-slate-600' : 'text-amber-700'}`}>
+                          {DOMAIN_METHOD_TEXT[en.domain_method]}
+                        </span>
+                      )}
                     </Field>
                     <Field label="Free email">{yesNo(en.is_free_email)}</Field>
                     <Field label="Website live">
@@ -298,12 +325,21 @@ export function DetailPanel({ id, onClose, onChanged }: { id: string; onClose: (
             </Section>
 
             {/* 6. Webhook */}
-            <Section title="Outbound webhook">
+            <Section
+              title="Outbound webhook"
+              aside={
+                canRetryWebhook(lead.status, lead.webhookStatus) ? (
+                  <button type="button" className={btn.secondary} onClick={() => act('retry')} disabled={busy !== null}>
+                    {busy === 'retry' ? 'Retrying… (up to ~21s)' : 'Retry Webhook'}
+                  </button>
+                ) : undefined
+              }
+            >
               <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5">
                 <Field label="Status">
                   <WebhookPill status={lead.webhookStatus} />
                 </Field>
-                <Field label="Attempts">{lead.webhookAttempts}</Field>
+                <Field label="Attempts">{lead.webhookAttempts} total (across all deliveries)</Field>
                 <Field label="Last response">
                   {lead.webhookLastResponse ? (
                     <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-2 font-mono text-xs">
