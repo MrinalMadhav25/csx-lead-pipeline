@@ -2,6 +2,8 @@ import { conflictResponse, json, parseLeadId, serverError, toLeadDetail, transit
 import { deliverWebhook } from '@/lib/webhook/deliver';
 
 export const runtime = 'nodejs';
+// Webhook delivery runs inline: up to 3 attempts, ~21s worst case.
+export const maxDuration = 60;
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   const id = await parseLeadId(ctx.params);
@@ -14,7 +16,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     // The status change is already committed; a delivery problem must not undo it.
     let lead = result.lead;
     try {
-      lead = await deliverWebhook(lead);
+      lead = (await deliverWebhook(lead.id)) ?? lead;
     } catch (err) {
       console.error('approve: deliverWebhook failed', err instanceof Error ? err.message : err);
     }

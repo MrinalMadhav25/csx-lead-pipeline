@@ -177,13 +177,13 @@ export async function runPipeline({ source, rawText, externalId = null }: Pipeli
     return { ok: false, error: `database unavailable: ${errText(err)}` };
   }
 
-  // 8. Outbound webhook (stub until Block 8). Never fired for duplicates:
-  // those returned above.
+  // 8. Outbound webhook. Never fired for duplicates: those returned above.
+  // deliverWebhook never throws; the catch is belt and braces so a delivery
+  // problem can never fail ingestion of an already-stored lead.
   if (lead.status === 'AUTO_QUALIFIED') {
     try {
-      lead = await deliverWebhook(lead);
+      lead = (await deliverWebhook(lead.id)) ?? lead;
     } catch (err) {
-      // The lead is already stored; a delivery problem must not fail ingestion.
       console.error('deliverWebhook failed', errText(err));
     }
   }
