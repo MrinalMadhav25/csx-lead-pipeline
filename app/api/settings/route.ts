@@ -4,6 +4,7 @@ import { settings } from '@/db/schema';
 import { json, serverError } from '@/lib/leads/server';
 import { assertSafeUrl, type SafeUrlFailureReason } from '@/lib/safety/url';
 import { getWebhookUrl } from '@/lib/webhook/deliver';
+import { maskWebhookUrl } from '@/lib/webhook/mask';
 
 // assertSafeUrl resolves DNS.
 export const runtime = 'nodejs';
@@ -39,9 +40,10 @@ const BLOCK_MESSAGE: Record<SafeUrlFailureReason, string> = {
   dns_failed: 'blocked: DNS lookup for the hostname failed; try again',
 };
 
+// Responses are masked: see lib/webhook/mask.ts for why the full URL is never returned.
 export async function GET(): Promise<Response> {
   try {
-    return json({ outbound_webhook_url: await getWebhookUrl() });
+    return json(maskWebhookUrl(await getWebhookUrl()));
   } catch (err) {
     return serverError('GET /api/settings', err);
   }
@@ -75,7 +77,7 @@ export async function PUT(req: Request): Promise<Response> {
       .insert(settings)
       .values({ id: 'singleton', outboundWebhookUrl: url, updatedAt: now })
       .onConflictDoUpdate({ target: settings.id, set: { outboundWebhookUrl: url, updatedAt: now } });
-    return json({ outbound_webhook_url: url });
+    return json(maskWebhookUrl(url));
   } catch (err) {
     return serverError('PUT /api/settings', err);
   }
