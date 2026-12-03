@@ -99,7 +99,7 @@ const cases: Case[] = [
   // Rule 6
   { name: 'SALES 0.95, business email verified -> auto', expect: 'AUTO_QUALIFIED', enrichment: noWebsite },
   {
-    name: 'SALES 0.95, free email + live company website -> auto',
+    name: 'SALES, free email, live website, domain_outcome valid -> AUTO_QUALIFIED',
     expect: 'AUTO_QUALIFIED',
     extracted: { email: 'rohan.acme@gmail.com' },
     enrichment: freeEmail,
