@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { STATUS_FILTERS, type LeadListResponse, type StatusFilter } from '@/lib/leads/types';
 import { DetailPanel } from './DetailPanel';
+import { CsvUpload } from './CsvUpload';
 import { Intake } from './Intake';
 import { Settings } from './Settings';
-import { api, DegradedPill, relativeTime, StatusBadge, STATUS_LABEL, WebhookPill } from './ui';
+import { api, btn, DegradedPill, relativeTime, StatusBadge, STATUS_LABEL, WebhookPill } from './ui';
 
 const TAB_LABEL: Record<StatusFilter, string> = { all: 'All', ...STATUS_LABEL };
 
@@ -82,11 +83,21 @@ export function Dashboard({ initialStatus, initialQ, initialLead }: Props) {
             LLM extraction, live DNS and website enrichment, deterministic routing, human review.
           </p>
         </div>
+        {/* Same status + search as the table, so the file is exactly the view on screen. */}
+        <a
+          href={`/api/leads/export?${new URLSearchParams({ status, ...(q ? { q } : {}) })}`}
+          className={btn.secondary}
+          download
+        >
+          Export CSV{status !== 'all' || q ? ' (filtered view)' : ''}
+        </a>
       </header>
 
       <Settings />
 
       <Intake onSubmitted={refresh} onOpen={setSelected} />
+
+      <CsvUpload onOpen={setSelected} onCompleted={refresh} />
 
       <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-2">
