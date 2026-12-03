@@ -4,7 +4,7 @@ import { config } from 'dotenv';
 config({ path: '.env.local', quiet: true });
 
 import { enrich } from '../lib/enrich';
-import { checkWebsite, MAX_BODY_BYTES, type FetchLike } from '../lib/enrich/website';
+import { checkWebsite, isOffdomain, MAX_BODY_BYTES, type FetchLike } from '../lib/enrich/website';
 import { assertSafeUrl, type SafeUrlResolver } from '../lib/safety/url';
 
 const line = (title: string) => {
@@ -55,6 +55,7 @@ async function main() {
     'file:///etc/passwd',
     'http://metadata.google.internal',
     'http://0x7f.0x0.0x0.0x1',
+    'http://example.com:6379/',
   ];
   let pass = 0;
   for (const u of mustBlock) {
@@ -68,7 +69,7 @@ async function main() {
   console.log(`SSRF summary: ${pass}/${mustBlock.length} blocked${pass === mustBlock.length ? ' - ALL PASS' : ' - FAILURES ABOVE'}`);
 
   console.log('-- controls (expected ALLOWED, proves the guard is not blocking everything)');
-  for (const u of ['https://google.com', 'https://example.com']) {
+  for (const u of ['https://google.com', 'https://example.com', 'https://example.com:443/', 'http://example.com:80/']) {
     const r = await assertSafeUrl(u);
     console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${u.padEnd(44)} ${r.ok ? `ALLOWED ips=${r.ips.slice(0, 2).join(',')}${r.ips.length > 2 ? ',…' : ''}` : `BLOCKED ${r.reason}`}`);
   }
@@ -141,6 +142,18 @@ async function main() {
     console.log(
       `bytes consumed by checker: ${r.bytesRead}  bytes pulled from 5MB stream: ${big.pulled()}  cap: ${MAX_BODY_BYTES}  ${ok ? 'PASS' : 'FAIL'}`,
     );
+  }
+
+  // ------------------------------------------------ 11. off-domain flag
+  line('11. Off-domain redirect detection (isOffdomain, pure)');
+  for (const [company, finalUrl, expected, note] of [
+    ['acme.com', 'https://www.acme.com/', false, 'www redirect, same site'],
+    ['acme.com', 'https://shop.acme.com/home', false, 'subdomain, same site'],
+    ['freightpulse.com', 'https://www.hugedomains.com/domain_profile.cfm?d=freightpulse.com', true, 'parked domain'],
+    ['acme.co.uk', 'https://other.co.uk/', false, 'KNOWN LIMITATION: both collapse to co.uk'],
+  ] as const) {
+    const got = isOffdomain(company, finalUrl);
+    console.log(`${got === expected ? 'PASS' : 'FAIL'}  ${company} -> ${finalUrl}  offdomain=${got}  (${note})`);
   }
 
   // ---------------------------------------------------------- 10. cache
