@@ -11,18 +11,18 @@ export const runtime = 'nodejs';
 
 const Body = z.object(
   {
-    outbound_webhook_url: z.union(
-      [
-        z.null(),
-        z.literal('').transform(() => null),
-        z
-          .string()
-          .trim()
-          .max(2048, { error: 'outbound_webhook_url must be at most 2048 characters' })
-          .pipe(z.url({ protocol: /^https?$/, error: 'outbound_webhook_url must be an http:// or https:// URL' })),
-      ],
-      { error: 'outbound_webhook_url must be an http(s) URL string, or null to clear it' },
-    ),
+    // A nullable string rather than a union: a failed union collapses to one
+    // generic message, while this reports the specific check that failed.
+    outbound_webhook_url: z
+      .string({ error: 'outbound_webhook_url must be an http(s) URL string, or null to clear it' })
+      .trim()
+      // "" is rejected, not treated as "clear": a blank form field or a
+      // buggy client must never silently wipe the live destination.
+      // Clearing is explicit: send null.
+      .min(1, { error: 'outbound_webhook_url must not be empty; send null to clear it' })
+      .max(2048, { error: 'outbound_webhook_url must be at most 2048 characters' })
+      .pipe(z.url({ protocol: /^https?$/, error: 'outbound_webhook_url must be an http:// or https:// URL' }))
+      .nullable(),
   },
   { error: 'request body must be a JSON object with outbound_webhook_url' },
 );
