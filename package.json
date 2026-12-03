@@ -9,7 +9,8 @@
     "lint": "eslint",
     "db:push": "drizzle-kit push",
     "test:extract": "tsx scripts/test-extract.ts",
-    "test:enrich": "tsx scripts/test-enrich.ts"
+    "test:enrich": "tsx scripts/test-enrich.ts",
+    "test:route": "tsx scripts/test-route.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
