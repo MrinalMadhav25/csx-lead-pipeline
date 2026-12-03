@@ -26,12 +26,20 @@ export type WebsiteOutcome =
   | 'live'
   | 'http_error'
   | 'timeout'
-  | 'connection_failed'
+  | 'dns_failed' // name did not resolve (NXDOMAIN, no records, lookup failure)
+  | 'connection_failed' // resolved, but refused / reset / TLS failure
   | 'blocked'
   | 'invalid_response';
 
 export type WebsiteCheck = {
+  /** Literal spec meaning: final response was 2xx or 3xx. */
   website_live: boolean;
+  /**
+   * The final URL's registrable domain differs from the company domain,
+   * e.g. a parked domain redirecting to a domain-for-sale marketplace.
+   * Kept separate so website_live keeps its literal meaning.
+   */
+  website_offdomain_redirect: boolean;
   website_status_code: number | null;
   website_title: string | null;
   outcome: WebsiteOutcome;
@@ -43,6 +51,26 @@ export type WebsiteCheck = {
 };
 
 class DeadlineExceeded extends Error {}
+
+/**
+ * Approximate registrable domain: last two labels after stripping "www.".
+ * Limitation: without a public-suffix list, multi-label suffixes collapse,
+ * so "acme.co.uk" and "other.co.uk" both become "co.uk" and a redirect
+ * between them is NOT flagged. Errs toward not flagging; never false-flags
+ * a same-site redirect like acme.com -> www.acme.com or shop.acme.com.
+ */
+export function registrableDomain(host: string): string {
+  const labels = host.toLowerCase().replace(/\.+$/, '').replace(/^www\./, '').split('.');
+  return labels.slice(-2).join('.');
+}
+
+export function isOffdomain(companyDomain: string, finalUrl: string): boolean {
+  try {
+    return registrableDomain(new URL(finalUrl).hostname) !== registrableDomain(companyDomain);
+  } catch {
+    return false;
+  }
+}
 
 /** Races a promise against the shared deadline, for fetch impls that ignore `signal`. */
 function untilDeadline<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -145,6 +173,7 @@ export async function checkWebsite(companyDomain: string, deps: WebsiteDeps = {}
     extra: Partial<WebsiteCheck> = {},
   ): WebsiteCheck => ({
     website_live: false,
+    website_offdomain_redirect: false,
     website_status_code: null,
     website_title: null,
     outcome,
@@ -177,7 +206,7 @@ export async function checkWebsite(companyDomain: string, deps: WebsiteDeps = {}
           }[safe.reason];
           return {
             kind: 'done',
-            result: fail('connection_failed', `could not resolve ${new URL(current).hostname}${where} (${what})`),
+            result: fail('dns_failed', `could not resolve ${new URL(current).hostname}${where} (${what})`),
           };
         }
         return {
@@ -225,6 +254,7 @@ export async function checkWebsite(companyDomain: string, deps: WebsiteDeps = {}
       const live = status >= 200 && status < 400;
       const result: WebsiteCheck = {
         website_live: live,
+        website_offdomain_redirect: isOffdomain(domain, current),
         website_status_code: status,
         website_title: extractTitle(text),
         outcome: live ? 'live' : 'http_error',
