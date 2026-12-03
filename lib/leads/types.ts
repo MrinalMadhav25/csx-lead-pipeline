@@ -65,6 +65,16 @@ export type IngestResponse = {
 
 export type ApiError = { error: string; details?: string };
 
+/**
+ * Single source of truth for "may this webhook be retried manually", used by
+ * the retry API (409 otherwise) and by the panel to decide whether to render
+ * the button. Only deliverable statuses, and only when not already SENT or
+ * in flight.
+ */
+export function canRetryWebhook(status: LeadStatus, webhookStatus: WebhookStatus): boolean {
+  return (status === 'AUTO_QUALIFIED' || status === 'APPROVED') && (webhookStatus === 'FAILED' || webhookStatus === 'NOT_SENT');
+}
+
 /** Fields a reviewer may edit. Order drives the edit form. */
 export const EDITABLE_FIELDS = [
   'contact_name',
