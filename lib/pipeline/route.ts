@@ -83,9 +83,16 @@ const domainOf = (email: string) => email.slice(email.lastIndexOf('@') + 1);
 
 export function route({ extracted, enrichment, degraded, degradedReasons = [] }: RouteInput): RouteResult {
   const { intent, email, confidence_score, company_domain } = extracted;
-  const { is_free_email, domain_outcome, website_live, website_offdomain_redirect, website_status_code } = enrichment;
+  const { is_free_email, domain_outcome, domain_method, website_live, website_offdomain_redirect, website_status_code } = enrichment;
 
-  const verifiedBusinessEmail = email !== null && !is_free_email && domain_outcome === 'valid';
+  // MX required: a business that receives email publishes an MX record. The
+  // A-record fallback is RFC 5321-correct for deliverability but a weak
+  // signal of a real business mailbox, and parked domains resolve exactly
+  // this way (freightpulse.com: A record only, website redirects to a
+  // domain-for-sale page). Failing this costs a human glance, not a lost lead.
+  // domain_valid keeps its meaning; only this qualification check is stricter.
+  const verifiedBusinessEmail =
+    email !== null && !is_free_email && domain_outcome === 'valid' && domain_method === 'mx';
   const liveCompanyWebsite = website_live && !website_offdomain_redirect;
   const deadEmailDomain = email !== null && emailDomainCannotReceiveMail(domain_outcome);
   // The website branch may only vouch for a contact whose address could be real.
@@ -95,14 +102,19 @@ export function route({ extracted, enrichment, degraded, degradedReasons = [] }:
   const emailShortfall = (): string => {
     if (email === null) return 'no contact email was provided';
     if (is_free_email) return `${email} is a free email provider`;
+    if (domain_outcome === 'valid' && domain_method !== 'mx') {
+      return `email domain ${domainOf(email)} has no MX record (A-record fallback only, a weak signal of a real mailbox)`;
+    }
     return `email domain ${domainOf(email)} ${DOMAIN_OUTCOME_TEXT[domain_outcome]}`;
   };
 
   /** Why the website does not count as a live company website. */
   const websiteShortfall = (): string => {
     if (company_domain === null) return 'no company website was named';
-    if (website_live && website_offdomain_redirect) {
-      return `${company_domain} redirects to a different domain (likely parked or for sale)`;
+    if (website_offdomain_redirect) {
+      return `${company_domain} redirects to a different domain (likely parked or for sale)${
+        website_status_code !== null ? `, final HTTP ${website_status_code}` : ''
+      }`;
     }
     return website_status_code !== null
       ? `${company_domain} is not live (HTTP ${website_status_code})`
@@ -181,7 +193,7 @@ export function route({ extracted, enrichment, degraded, degradedReasons = [] }:
   const confident = confidence_score >= AUTO_QUALIFY_MIN_CONFIDENCE;
   if (strongIntent && confident && email !== null && (verifiedBusinessEmail || websiteBranch)) {
     const evidence: string[] = [];
-    if (verifiedBusinessEmail) evidence.push(`business email ${email} ${DOMAIN_OUTCOME_TEXT.valid} on ${domainOf(email)}`);
+    if (verifiedBusinessEmail) evidence.push(`business email ${email} verified by MX record on ${domainOf(email)}`);
     else {
       const why = is_free_email ? 'free provider' : `domain ${DOMAIN_OUTCOME_TEXT[domain_outcome]}`;
       evidence.push(`contact ${email} (${why}, so not a verified business email)`);

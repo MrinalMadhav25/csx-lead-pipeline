@@ -21,6 +21,8 @@ export type DomainOutcome = DnsOutcome | 'skipped';
 export type Enrichment = {
   domain_valid: boolean;
   domain_outcome: DomainOutcome;
+  /** How domain_valid was established: a real MX record, or the RFC 5321 A/AAAA fallback. */
+  domain_method: 'mx' | 'a' | null;
   is_free_email: boolean;
   website_live: boolean;
   /** Final URL left the company's registrable domain (e.g. parked domain). */
@@ -58,6 +60,7 @@ export async function enrich({ email, companyDomain }: EnrichInput): Promise<Enr
   const out: EnrichResult = {
     domain_valid: false,
     domain_outcome: 'skipped',
+    domain_method: null,
     is_free_email: false,
     website_live: false,
     website_offdomain_redirect: false,
@@ -112,6 +115,7 @@ export async function enrich({ email, companyDomain }: EnrichInput): Promise<Enr
       const { value: { value: r, cached }, ms } = dnsRes.value;
       out.domain_valid = r.domain_valid;
       out.domain_outcome = r.outcome;
+      out.domain_method = r.method === 'none' ? null : r.method;
       out.is_free_email = r.is_free_email;
       if (r.error) out.enrichment_errors.push(`dns: ${r.error}`);
       record('enrich.dns', r.outcome === 'valid', ms, {

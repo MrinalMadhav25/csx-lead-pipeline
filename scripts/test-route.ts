@@ -21,6 +21,7 @@ const baseExtracted: Extracted = {
 const baseEnrichment: Enrichment = {
   domain_valid: true,
   domain_outcome: 'valid',
+  domain_method: 'mx',
   is_free_email: false,
   website_live: true,
   website_offdomain_redirect: false,
@@ -97,6 +98,23 @@ const cases: Case[] = [
   // Rule 5
   { name: 'SUPPORT with perfect business email -> review', expect: 'NEEDS_REVIEW', extracted: { intent: 'SUPPORT' } },
   // Rule 6
+  // MX requirement on the business-email branch (website ruled out so only the email can qualify).
+  {
+    name: "SALES, business email, domain_method 'mx' -> AUTO_QUALIFIED",
+    expect: 'AUTO_QUALIFIED',
+    enrichment: { ...noWebsite, domain_method: 'mx' },
+  },
+  {
+    name: "SALES, business email, domain_method 'a' -> NEEDS_REVIEW",
+    expect: 'NEEDS_REVIEW',
+    enrichment: { ...noWebsite, domain_method: 'a' },
+  },
+  {
+    name: 'FreightPulse shape: A-record email + off-domain parked website -> review',
+    expect: 'NEEDS_REVIEW',
+    extracted: { email: 'neha@freightpulse.com', company_domain: 'freightpulse.com' },
+    enrichment: { domain_method: 'a', website_live: false, website_status_code: 403, website_offdomain_redirect: true },
+  },
   { name: 'SALES 0.95, business email verified -> auto', expect: 'AUTO_QUALIFIED', enrichment: noWebsite },
   {
     name: 'SALES, free email, live website, domain_outcome valid -> AUTO_QUALIFIED',
