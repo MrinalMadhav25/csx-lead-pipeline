@@ -8,6 +8,25 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const MAX_BODY_BYTES = 100 * 1024;
+
+/**
+ * Seconds a batch client should pause after a provider 429. The providers do
+ * not surface Retry-After to us, so this is a fixed, conservative value
+ * sized to free-tier per-minute token buckets.
+ */
+const LLM_BACKOFF_SECONDS = 10;
+
+/** True when any LLM provider returned 429 while extracting this lead. */
+function hitRateLimit(lead: Lead): boolean {
+  return lead.trace.some(
+    (e) =>
+      e.step.startsWith('llm.') &&
+      typeof e.detail === 'object' &&
+      e.detail !== null &&
+      'reason' in e.detail &&
+      e.detail.reason === 'rate_limit',
+  );
+}
 const SOURCES = ['email', 'form', 'dm', 'transcript', 'webhook'] as const;
 
 const describe = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
@@ -100,9 +119,12 @@ export async function POST(req: Request): Promise<Response> {
       return json({ error: 'service temporarily unavailable; the lead was not stored, please retry' }, 503);
     }
 
-    return result.duplicate
-      ? json({ ...toResponse(result.lead), duplicate: true }, 200)
-      : json(toResponse(result.lead), 201);
+    if (result.duplicate) return json({ ...toResponse(result.lead), duplicate: true }, 200);
+
+    // Batch backpressure: tell the client to slow down globally instead of
+    // every concurrent row rediscovering the provider's limit on its own.
+    const headers: HeadersInit = hitRateLimit(result.lead) ? { 'x-llm-backoff': String(LLM_BACKOFF_SECONDS) } : {};
+    return json(toResponse(result.lead), 201, headers);
   } catch (err) {
     console.error('ingest: unexpected error', err instanceof Error ? err.message : err);
     return json({ error: 'internal error' }, 500);

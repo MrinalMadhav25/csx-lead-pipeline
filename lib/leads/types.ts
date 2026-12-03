@@ -60,6 +60,7 @@ export type IngestResponse = {
   extracted: Extracted | null;
   enrichment: Enrichment | null;
   routing_reason: string;
+  review: { action: 'approved' | 'rejected'; at: string } | null;
   duplicate?: true;
 };
 

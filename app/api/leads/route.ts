@@ -1,36 +1,20 @@
-import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '@/db';
 import { leads } from '@/db/schema';
+import { filterCondition, FilterQuery, paramsToObject, searchCondition } from '@/lib/leads/filters';
 import { json, serverError } from '@/lib/leads/server';
-import {
-  DEGRADED_TRACE_STEP,
-  STATUS_FILTERS,
-  type LeadListItem,
-  type LeadListResponse,
-  type StatusCounts,
-} from '@/lib/leads/types';
+import { DEGRADED_TRACE_STEP, type LeadListItem, type LeadListResponse, type StatusCounts } from '@/lib/leads/types';
 
 export const runtime = 'nodejs';
 
-const Query = z.object({
-  status: z.enum(STATUS_FILTERS, { error: `status must be one of: ${STATUS_FILTERS.join(', ')}` }).default('all'),
-  q: z.string().trim().max(200, { error: 'q must be at most 200 characters' }).default(''),
+const Query = FilterQuery.extend({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 
-/** Escapes LIKE wildcards so a search for "50%" matches literally. */
-const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-
 export async function GET(req: Request): Promise<Response> {
-  const params = new URL(req.url).searchParams;
-  const parsed = Query.safeParse({
-    status: params.get('status') ?? undefined,
-    q: params.get('q') ?? undefined,
-    limit: params.get('limit') ?? undefined,
-    offset: params.get('offset') ?? undefined,
-  });
+  const parsed = Query.safeParse(paramsToObject(new URL(req.url).searchParams, ['status', 'q', 'limit', 'offset']));
   if (!parsed.success) {
     return json({ error: parsed.error.issues[0]?.message ?? 'invalid query', details: z.prettifyError(parsed.error) }, 400);
   }
@@ -39,17 +23,6 @@ export async function GET(req: Request): Promise<Response> {
   try {
     // The search applies to both the rows and the tab counts; the status
     // filter applies only to the rows.
-    let search: SQL | undefined;
-    if (q) {
-      const pattern = `%${escapeLike(q)}%`;
-      search = or(
-        ilike(leads.rawText, pattern),
-        sql`${leads.extracted}->>'email' ILIKE ${pattern}`,
-        sql`${leads.extracted}->>'company_name' ILIKE ${pattern}`,
-      );
-    }
-    const where = status === 'all' ? search : and(search, eq(leads.status, status));
-
     const [rows, grouped] = await Promise.all([
       db
         .select({
@@ -65,7 +38,7 @@ export async function GET(req: Request): Promise<Response> {
           webhookStatus: leads.webhookStatus,
         })
         .from(leads)
-        .where(where)
+        .where(filterCondition({ status, q }))
         .orderBy(desc(leads.createdAt))
         .limit(limit)
         .offset(offset),
@@ -73,7 +46,7 @@ export async function GET(req: Request): Promise<Response> {
       db
         .select({ status: leads.status, n: sql<number>`count(*)::int` })
         .from(leads)
-        .where(search)
+        .where(searchCondition(q))
         .groupBy(leads.status),
     ]);
 
