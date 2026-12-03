@@ -19,6 +19,7 @@ export type SafeUrlFailureReason =
   | 'invalid_url'
   | 'unsupported_scheme'
   | 'credentials_in_url'
+  | 'blocked_port'
   | 'blocked_hostname'
   | 'invalid_hostname'
   | 'private_ip'
@@ -241,6 +242,11 @@ export async function assertSafeUrl(
   }
   if (url.username || url.password) {
     return { ok: false, reason: 'credentials_in_url' };
+  }
+  // URL normalizes a scheme's default port to "", so this allows the
+  // defaults plus explicit 80/443 and blocks e.g. :6379, :2375, :8500.
+  if (url.port !== '' && url.port !== '80' && url.port !== '443') {
+    return { ok: false, reason: 'blocked_port', detail: url.port };
   }
 
   // URL keeps IPv6 brackets and a trailing root dot; strip both.
