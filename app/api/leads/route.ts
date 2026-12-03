@@ -9,8 +9,18 @@ import { DEGRADED_TRACE_STEP, type LeadListItem, type LeadListResponse, type Sta
 export const runtime = 'nodejs';
 
 const Query = FilterQuery.extend({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  limit: z.coerce
+    .number({ error: 'limit must be a number' })
+    .int({ error: 'limit must be an integer' })
+    .min(1, { error: 'limit must be between 1 and 200' })
+    .max(200, { error: 'limit must be between 1 and 200' })
+    .default(50),
+  offset: z.coerce
+    .number({ error: 'offset must be a number' })
+    .int({ error: 'offset must be an integer' })
+    .min(0, { error: 'offset must be 0 or more' })
+    .max(100_000, { error: 'offset must be at most 100000' })
+    .default(0),
 });
 
 export async function GET(req: Request): Promise<Response> {

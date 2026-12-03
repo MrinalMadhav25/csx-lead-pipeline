@@ -84,7 +84,7 @@ export const conflictResponse = (action: 'approve' | 'reject' | 'edit', current:
   json(
     {
       error: `cannot ${action} a lead in status ${current}; only NEEDS_REVIEW leads can be ${
-        action === 'edit' ? 'edited' : `${action}d`
+        { approve: 'approved', reject: 'rejected', edit: 'edited' }[action]
       }`,
       status: current,
     },
