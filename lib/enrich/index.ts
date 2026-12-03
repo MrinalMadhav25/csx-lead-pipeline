@@ -1,6 +1,6 @@
 import type { TraceEvent } from '@/db/schema';
 import { DEFAULT_TTL_MS, TtlCache } from './cache';
-import { verifyEmailDomain, type EmailDomainCheck } from './dns';
+import { verifyEmailDomain, type DnsOutcome, type EmailDomainCheck } from './dns';
 import { checkWebsite, type WebsiteCheck } from './website';
 
 /**
@@ -10,10 +10,21 @@ import { checkWebsite, type WebsiteCheck } from './website';
  * Never throws.
  */
 
+/**
+ * Why domain_valid alone is not enough: nxdomain is a fact about the LEAD
+ * (evidence against it); lookup_failed is a fact about OUR infrastructure
+ * and must not penalise the sender. Same reasoning as extract()'s
+ * `degraded` flag: both route to NEEDS_REVIEW, never to REJECTED.
+ */
+export type DomainOutcome = DnsOutcome | 'skipped';
+
 export type Enrichment = {
   domain_valid: boolean;
+  domain_outcome: DomainOutcome;
   is_free_email: boolean;
   website_live: boolean;
+  /** Final URL left the company's registrable domain (e.g. parked domain). */
+  website_offdomain_redirect: boolean;
   website_status_code: number | null;
   website_title: string | null;
   enrichment_errors: string[];
@@ -46,8 +57,10 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).sli
 export async function enrich({ email, companyDomain }: EnrichInput): Promise<EnrichResult> {
   const out: EnrichResult = {
     domain_valid: false,
+    domain_outcome: 'skipped',
     is_free_email: false,
     website_live: false,
+    website_offdomain_redirect: false,
     website_status_code: null,
     website_title: null,
     enrichment_errors: [],
@@ -77,7 +90,9 @@ export async function enrich({ email, companyDomain }: EnrichInput): Promise<Enr
       site
         ? timed(() =>
             websiteCache.getOrCompute(`web:${site}`, () => checkWebsite(site), (r) =>
-              r.outcome === 'timeout' || r.outcome === 'connection_failed' ? TRANSIENT_TTL_MS : DEFAULT_TTL_MS,
+              r.outcome === 'timeout' || r.outcome === 'connection_failed' || r.outcome === 'dns_failed'
+                ? TRANSIENT_TTL_MS
+                : DEFAULT_TTL_MS,
             ),
           )
         : Promise.resolve(null),
@@ -85,6 +100,7 @@ export async function enrich({ email, companyDomain }: EnrichInput): Promise<Enr
 
     // ---- DNS (email domain)
     if (dnsRes.status === 'rejected') {
+      out.domain_outcome = 'lookup_failed'; // our failure, not the lead's
       out.enrichment_errors.push(`dns: internal error, ${errText(dnsRes.reason)}`);
       record('enrich.dns', false, 0, { error: errText(dnsRes.reason) });
     } else if (dnsRes.value === null) {
@@ -95,6 +111,7 @@ export async function enrich({ email, companyDomain }: EnrichInput): Promise<Enr
     } else {
       const { value: { value: r, cached }, ms } = dnsRes.value;
       out.domain_valid = r.domain_valid;
+      out.domain_outcome = r.outcome;
       out.is_free_email = r.is_free_email;
       if (r.error) out.enrichment_errors.push(`dns: ${r.error}`);
       record('enrich.dns', r.outcome === 'valid', ms, {
@@ -116,6 +133,7 @@ export async function enrich({ email, companyDomain }: EnrichInput): Promise<Enr
     } else {
       const { value: { value: r, cached }, ms } = webRes.value;
       out.website_live = r.website_live;
+      out.website_offdomain_redirect = r.website_offdomain_redirect;
       out.website_status_code = r.website_status_code;
       out.website_title = r.website_title;
       if (r.error) out.enrichment_errors.push(`website: ${r.error}`);
@@ -123,6 +141,7 @@ export async function enrich({ email, companyDomain }: EnrichInput): Promise<Enr
         domain: site,
         outcome: r.outcome,
         status: r.website_status_code,
+        offdomain_redirect: r.website_offdomain_redirect,
         finalUrl: r.finalUrl,
         hops: r.hops,
         bytesRead: r.bytesRead,
