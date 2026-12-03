@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { toPublicLead } from '@/lib/leads/public';
 import { runPipeline, type Lead } from '@/lib/pipeline/run';
 
 // dns/promises (enrichment) and node:crypto (dedupe) need Node.
@@ -65,16 +66,8 @@ async function readBodyCapped(req: Request, max: number): Promise<{ ok: true; te
   return { ok: true, text: new TextDecoder('utf-8').decode(buf) };
 }
 
-/** Exactly the spec response shape. */
-function toResponse(lead: Lead) {
-  return {
-    lead_id: lead.id,
-    status: lead.status,
-    extracted: lead.extracted,
-    enrichment: lead.enrichment,
-    routing_reason: lead.routingReason,
-  };
-}
+/** Exactly the spec response shape (shared with the outbound webhook payload). */
+const toResponse = (lead: Lead) => toPublicLead(lead);
 
 export async function POST(req: Request): Promise<Response> {
   try {
