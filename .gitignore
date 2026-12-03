@@ -40,6 +40,9 @@ yarn-error.log*
 # claude code (personal, machine-local settings)
 .claude/settings.local.json
 
+# adversarial test output (contains lead data; written to the OS temp dir by default)
+adversarial-*.json
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
