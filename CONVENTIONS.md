@@ -15,9 +15,9 @@ point, so the webhook response and the dashboard can never disagree.
 are deterministic and unit-testable in isolation from the LLM.
 
 ## Outbound requests
-No external URL is fetched without passing through `lib/safety/url.ts`,
-which blocks private, loopback and link-local ranges, caps redirects,
-and caps response size.
+Any URL derived from user input, extracted data, or stored configuration
+must pass `assertSafeUrl` before being fetched. Hardcoded provider
+endpoints (Groq, Gemini) are exempt, as no user input reaches them.
 
 ## Boundaries
 Every external input is Zod-validated: webhook bodies, CSV rows,
