@@ -41,7 +41,14 @@ const IngestBody = z.object(
             : `raw_text must be a string, received ${describe(iss.input)}`,
       })
       .trim()
-      .min(1, { error: 'raw_text must not be empty or whitespace-only' }),
+      .min(1, { error: 'raw_text must not be empty or whitespace-only' })
+      // trim() does not remove zero-width characters (U+200B etc.), so a
+      // string of only invisible format characters would pass min(1) and
+      // become a blank lead. Require at least one visible character
+      // (letter, number, punctuation or symbol; emoji count as symbols).
+      .refine((s) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(s), {
+        error: 'raw_text has no visible characters (only whitespace or zero-width characters)',
+      }),
     source: z
       .enum(SOURCES, { error: `source must be one of: ${SOURCES.join(', ')}` })
       .default('webhook'),
